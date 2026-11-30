@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>AI chip cooling · closed-loop simulator</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --page: #eef2f6; --panel: #ffffff; --text: #172638; --muted: #526274;
+    --line: #d6e0ea; --surface: #f2f6fa; --selected: #e0edf9; --selected-text: #134c80;
+    --hot: #c33430; --cold: #156bc3; --hot-fill: #fff0ee; --cold-fill: #e8f3ff;
+    --ok: #176647; --ok-fill: #eaf7f0; --warn: #a92626; --warn-fill: #ffebe9;
+    --vapor: #68889f; --focus: #156bc3;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page: #10171e; --panel: #17212b; --text: #e7eef6; --muted: #a6b5c5;
+      --line: #364653; --surface: #202e3a; --selected: #244866; --selected-text: #e2f1ff;
+      --hot: #ff8277; --cold: #79baff; --hot-fill: #482b2c; --cold-fill: #203b52;
+      --ok: #8ae2b5; --ok-fill: #193c30; --warn: #ff9990; --warn-fill: #48282b;
+      --vapor: #a9c5d9; --focus: #79baff;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 12px; background: var(--page); color: var(--text); font: 14px/1.45 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  main { max-width: 530px; margin: 0 auto; background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 15px; }
+  h1 { font-size: 21px; line-height: 1.2; letter-spacing: -.035em; margin: 0 0 5px; }
+  .subtitle { color: var(--muted); margin: 0 0 17px; font-size: 12px; }
+  .controls { display: grid; gap: 11px; }
+  fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+  legend, .control-label { padding: 0; font-size: 11px; font-weight: 700; color: var(--muted); letter-spacing: .04em; text-transform: uppercase; }
+  .segmented { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; background: var(--surface); border: 1px solid var(--line); padding: 3px; border-radius: 11px; margin-top: 5px; }
+  .segmented label { position: relative; min-width: 0; cursor: pointer; }
+  .segmented input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .segmented span { display: flex; justify-content: center; align-items: center; min-height: 42px; padding: 5px 3px; border-radius: 7px; text-align: center; font-size: 13px; font-weight: 600; }
+  .segmented input:checked + span { background: var(--selected); color: var(--selected-text); box-shadow: inset 0 0 0 1px var(--cold); }
+  .segmented input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .range-head { display: flex; justify-content: space-between; align-items: center; }
+  output { font-weight: 750; font-variant-numeric: tabular-nums; font-size: 17px; }
+  input[type=range] { display: block; width: 100%; height: 36px; margin: 0; accent-color: var(--cold); cursor: pointer; }
+  .range-scale { display: flex; justify-content: space-between; color: var(--muted); font-size: 10px; margin-top: -3px; }
+  .diagram { margin: 13px -7px 0; border-top: 1px solid var(--line); padding-top: 5px; }
+  svg { display: block; width: 100%; height: auto; overflow: visible; }
+  svg text { font-family: inherit; fill: var(--text); }
+  .svg-caption { fill: var(--muted); font-size: 9.5px; }
+  .svg-heading { font-size: 12px; font-weight: 750; }
+  .svg-label { font-size: 10.5px; font-weight: 650; }
+  .svg-metric { font-size: 17px; font-weight: 760; font-variant-numeric: tabular-nums; }
+  .component { fill: var(--surface); stroke: var(--line); stroke-width: 1.2; }
+  .pipe { stroke-width: 2.5; stroke-linecap: round; fill: none; }
+  .hot-stroke { stroke: var(--hot); } .cold-stroke { stroke: var(--cold); }
+  .hot-fill { fill: var(--hot); } .cold-fill { fill: var(--cold); }
+  .hot-text { fill: var(--hot); } .cold-text { fill: var(--cold); }
+  .dot { stroke: var(--panel); stroke-width: .7; }
+  .rejection { fill: var(--ok-fill); stroke: var(--ok); stroke-width: 1.2; }
+  .rejection-status { fill: var(--ok); font-size: 10.5px; font-weight: 700; }
+  .warning .rejection { fill: var(--warn-fill); stroke: var(--warn); }
+  .warning .rejection-status { fill: var(--warn); }
+  .tower .rejection { fill: var(--cold-fill); stroke: var(--cold); }
+  .tower .rejection-status { fill: var(--cold); }
+  .vapor { fill: var(--vapor); }
+  .mode-hidden { display: none; }
+  .result { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); padding: 10px 11px; font-size: 12px; margin: 3px 0 13px; }
+  .result strong { color: var(--ok); }
+  .result.warning strong { color: var(--warn); }
+  .result.tower strong { color: var(--cold); }
+  .assumptions { color: var(--muted); font-size: 11px; line-height: 1.55; border-top: 1px solid var(--line); padding-top: 11px; }
+  .assumptions h2 { font-size: 11px; letter-spacing: .045em; text-transform: uppercase; color: var(--text); margin: 0 0 4px; }
+  .assumptions p { margin: 0 0 6px; }
+  .assumptions p:last-child { margin-bottom: 0; }
+  @media (max-width: 400px) { main { padding: 12px; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>AI chip cooling</h1>
+    <p class="subtitle">Closed-loop liquid cooling · interactive thermal model</p>
+  </header>
+  <div class="controls">
+    <fieldset>
+      <legend>Chip cooling technology</legend>
+      <div class="segmented">
+        <label><input type="radio" name="chip" value="plate" checked><span>Cold plate</span></label>
+        <label><input type="radio" name="chip" value="micro"><span>Microfluidic</span></label>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>Heat rejection</legend>
+      <div class="segmented">
+        <label><input type="radio" name="reject" value="dry" checked><span>Dry cooler</span></label>
+        <label><input type="radio" name="reject" value="evap"><span>Evaporative tower</span></label>
+      </div>
+    </fieldset>
+    <div>
+      <div class="range-head"><label for="air" class="control-label">Outdoor air temperature</label><output id="airOutput" for="air">30°C</output></div>
+      <input id="air" type="range" min="10" max="45" step="1" value="30">
+      <div class="range-scale" aria-hidden="true"><span>10°C</span><span>45°C</span></div>
+    </div>
+  </div>
+  <div class="diagram">
+  <svg id="diagram" viewBox="0 0 380 290" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="diagramTitle diagramDesc">
+    <title id="diagramTitle">Two-loop liquid cooling system for AI chips</title>
+    <desc id="diagramDesc">Hot coolant returns from the chips to the CDU. Cooled coolant returns to the chips. A separate loop carries heat to the outdoor heat rejection unit.</desc>
+    <defs>
+      <marker id="hotArrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto"><path class="hot-fill" d="M0 0 L8 4 L0 8 Z"/></marker>
+      <marker id="coldArrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="5" markerHeight="5" orient="auto"><path class="cold-fill" d="M0 0 L8 4 L0 8 Z"/></marker>
+    </defs>
+    <text x="12" y="19" class="svg-caption" font-weight="700" letter-spacing=".8">01 · CHIP COOLING LOOP</text>
+    <!-- primary loop -->
+    <rect x="12" y="37" width="103" height="78" rx="9" class="component"/>
+    <g transform="translate(52 43)" fill="none" stroke="var(--muted)" stroke-width="1.1" stroke-linecap="round">
+      <rect x="0" y="0" width="23" height="19" rx="3"/><rect x="5" y="4" width="13" height="11" rx="1.5"/>
+      <path d="M4 -3 V0 M11 -3 V0 M18 -3 V0 M4 19 V22 M11 19 V22 M18 19 V22 M-3 4 H0 M-3 9.5 H0 M-3 15 H0 M23 4 H26 M23 9.5 H26 M23 15 H26"/>
+    </g>
+    <text x="63.5" y="82" text-anchor="middle" class="svg-heading">Chips</text>
+    <text x="63.5" y="96" text-anchor="middle" class="svg-caption" id="chipMode">Cold plate</text>
+    <text x="63.5" y="107" text-anchor="middle" class="svg-caption">Tj max 90°C</text>
+    <rect x="245" y="37" width="123" height="78" rx="9" class="component"/>
+    <g transform="translate(296 45)" fill="none" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M0 0 H18 L0 5 L18 10 L0 15 H18" class="hot-stroke"/>
+      <path d="M0 3 H18 L0 8 L18 13 L0 18 H18" class="cold-stroke"/>
+    </g>
+    <text x="306.5" y="81" text-anchor="middle" class="svg-heading">CDU /</text>
+    <text x="306.5" y="96" text-anchor="middle" class="svg-heading">heat exchanger</text>
+    <text x="180" y="49" text-anchor="middle" class="svg-label hot-text" id="returnLabel">return 45°C</text>
+    <path d="M118 59 H241" class="pipe hot-stroke" marker-end="url(#hotArrow)"/>
+    <text x="180" y="85" text-anchor="middle" class="svg-label cold-text" id="supplyLabel">supply 35°C</text>
+    <path d="M242 95 H119" class="pipe cold-stroke" marker-end="url(#coldArrow)"/>
+    <!-- secondary loop, hot down / cold up -->
+    <text x="12" y="140" class="svg-caption" font-weight="700" letter-spacing=".8">02 · HEAT REJECTION LOOP</text>
+    <path d="M273 118 V165" class="pipe hot-stroke" marker-end="url(#hotArrow)"/>
+    <path d="M340 165 V118" class="pipe cold-stroke" marker-end="url(#coldArrow)"/>
+    <text x="306.5" y="145" text-anchor="middle" class="svg-caption">heat</text>
+    <text x="306.5" y="156" text-anchor="middle" class="svg-caption">transfer</text>
+    <!-- motion dots, paths intentionally follow the four pipe directions -->
+    <g aria-hidden="true">
+      <circle r="3.6" class="dot hot-fill"><animateMotion path="M118 59 H239" dur="2.1s" begin="0s" repeatCount="indefinite"/></circle>
+      <circle r="3.6" class="dot hot-fill"><animateMotion path="M118 59 H239" dur="2.1s" begin="-0.7s" repeatCount="indefinite"/></circle>
+      <circle r="3.6" class="dot hot-fill"><animateMotion path="M118 59 H239" dur="2.1s" begin="-1.4s" repeatCount="indefinite"/></circle>
+      <circle r="3.6" class="dot cold-fill"><animateMotion path="M242 95 H121" dur="2.1s" begin="0s" repeatCount="indefinite"/></circle>
+      <circle r="3.6" class="dot cold-fill"><animateMotion path="M242 95 H121" dur="2.1s" begin="-0.7s" repeatCount="indefinite"/></circle>
+      <circle r="3.6" class="dot cold-fill"><animateMotion path="M242 95 H121" dur="2.1s" begin="-1.4s" repeatCount="indefinite"/></circle>
+      <circle r="3.6" class="dot hot-fill"><animateMotion path="M273 118 V163" dur="1.4s" begin="0s" repeatCount="indefinite"/></circle>
+      <circle r="3.6" class="dot hot-fill"><animateMotion path="M273 118 V163" dur="1.4s" begin="-0.7s" repeatCount="indefinite"/></circle>
+      <circle r="3.6" class="dot cold-fill"><animateMotion path="M340 165 V120" dur="1.4s" begin="0s" repeatCount="indefinite"/></circle>
+      <circle r="3.6" class="dot cold-fill"><animateMotion path="M340 165 V120" dur="1.4s" begin="-0.7s" repeatCount="indefinite"/></circle>
+    </g>
+    <g id="rejectionBox" class="warning">
+      <rect x="245" y="169" width="123" height="57" rx="9" class="rejection"/>
+      <text x="306.5" y="184" text-anchor="middle" class="svg-heading">heat rejection</text>
+      <text x="306.5" y="198" text-anchor="middle" class="svg-caption" id="rejectionMode">Dry cooler</text>
+      <text x="306.5" y="214" text-anchor="middle" class="rejection-status" id="rejectionStatus">Needs chiller</text>
+    </g>
+    <!-- outdoor discharge -->
+    <g id="dryDischarge" aria-hidden="true">
+      <path d="M274 231 V254" class="pipe hot-stroke" marker-end="url(#hotArrow)"/>
+      <path d="M306.5 231 V254" class="pipe hot-stroke" marker-end="url(#hotArrow)"/>
+      <path d="M339 231 V254" class="pipe hot-stroke" marker-end="url(#hotArrow)"/>
+      <text x="306.5" y="276" text-anchor="middle" class="svg-label hot-text">warm air out</text>
+    </g>
+    <g id="evapDischarge" class="mode-hidden" aria-hidden="true">
+      <circle cx="274" cy="257" r="5" class="vapor"><animate attributeName="cy" values="257;232" dur="2.4s" begin="0s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;.75;0" keyTimes="0;.25;1" dur="2.4s" begin="0s" repeatCount="indefinite"/><animate attributeName="r" values="4;9" dur="2.4s" begin="0s" repeatCount="indefinite"/></circle>
+      <circle cx="306.5" cy="257" r="5" class="vapor"><animate attributeName="cy" values="257;232" dur="2.4s" begin="-.8s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;.75;0" keyTimes="0;.25;1" dur="2.4s" begin="-.8s" repeatCount="indefinite"/><animate attributeName="r" values="4;9" dur="2.4s" begin="-.8s" repeatCount="indefinite"/></circle>
+      <circle cx="339" cy="257" r="5" class="vapor"><animate attributeName="cy" values="257;232" dur="2.4s" begin="-1.6s" repeatCount="indefinite"/><animate attributeName="opacity" values="0;.75;0" keyTimes="0;.25;1" dur="2.4s" begin="-1.6s" repeatCount="indefinite"/><animate attributeName="r" values="4;9" dur="2.4s" begin="-1.6s" repeatCount="indefinite"/></circle>
+      <text x="306.5" y="276" text-anchor="middle" class="svg-label cold-text">water vapor lost</text>
+    </g>
+    <!-- current operating conditions -->
+    <rect x="12" y="169" width="211" height="109" rx="9" class="component"/>
+    <text x="23" y="188" class="svg-caption">Current air temperature</text>
+    <text x="23" y="208" class="svg-metric" id="airMetric">30°C</text>
+    <path d="M23 217 H212" stroke="var(--line)"/>
+    <text x="23" y="234" class="svg-caption" id="minMetricLabel">Minimum supply for dry cooling</text>
+    <text x="23" y="254" class="svg-metric" id="minMetric">40°C</text>
+    <text x="23" y="269" class="svg-caption" id="minMetricNote">Outdoor air + 10 K approach</text>
+  </svg>
+  </div>
+  <div id="result" class="result warning" role="status" aria-live="polite" aria-atomic="true"><strong id="resultTitle">Needs chiller.</strong> <span id="resultText">The 35°C supply target is 5 K below the 40°C dry-cooling minimum.</span></div>
+  <section class="assumptions" aria-labelledby="assumptionsTitle">
+    <h2 id="assumptionsTitle">Illustrative assumptions</h2>
+    <p>Maximum junction temperature Tj = 90°C. Effective chip-to-supply temperature difference: 55 K (cold plate) or 40 K (microfluidic). Supply target = 90°C − difference; return = supply + 10 K.</p>
+    <p>Dry cooler: a 10 K approach to outdoor dry-bulb air; feasible when supply ≥ air + 10 K. A separate CDU approach, pump heat, and flow limits are neglected.</p>
+    <p>Evaporative tower: approximately 1.6 L of evaporated water per kWh of heat rejected (assumed basis; excludes blowdown and drift). Tower feasibility depends on outdoor wet-bulb temperature and tower/CDU approach; humidity is not modeled.</p>
+    <p>The loops exchange heat but do not mix. Secondary-loop temperatures are not calculated. Animation represents nominal circulation, including when supplemental chilling is required.</p>
+  </section>
+  <noscript><p>Enable JavaScript to adjust the model; the diagram shows the default settings.</p></noscript>
+</main>
+<script>
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const air = $('air');
+  const temperature = n => `${n}°C`;
+  function update() {
+    const micro = document.querySelector('input[name="chip"]:checked').value === 'micro';
+    const tower = document.querySelector('input[name="reject"]:checked').value === 'evap';
+    const ambient = Number(air.value);
+    const supply = 90 - (micro ? 40 : 55);
+    const returned = supply + 10;
+    const minimum = ambient + 10;
+    const margin = supply - minimum;
+    const warning = !tower && margin < 0;
+    $('airOutput').value = temperature(ambient);
+    air.setAttribute('aria-valuetext', `${ambient} degrees Celsius`);
+    $('chipMode').textContent = micro ? 'Microfluidic' : 'Cold plate';
+    $('returnLabel').textContent = `return ${temperature(returned)}`;
+    $('supplyLabel').textContent = `supply ${temperature(supply)}`;
+    $('airMetric').textContent = temperature(ambient);
+    $('minMetric').textContent = tower ? 'Not determined' : temperature(minimum);
+    $('minMetricLabel').textContent = tower ? 'Minimum supply for tower' : 'Minimum supply for dry cooling';
+    $('minMetric').setAttribute('font-size', tower ? '13' : '17');
+    // CSS sets the regular metric size, so override it only for the longer tower message.
+    $('minMetric').style.fontSize = tower ? '13px' : '';
+    $('minMetricNote').textContent = tower ? 'Needs wet-bulb temperature' : 'Outdoor air + 10 K approach';
+    $('rejectionBox').setAttribute('class', warning ? 'warning' : tower ? 'tower' : '');
+    $('rejectionMode').textContent = tower ? 'Evaporative tower' : 'Dry cooler';
+    $('rejectionStatus').textContent = tower ? '≈ 1.6 L/kWh heat' : warning ? 'Needs chiller' : 'Dry cooling OK';
+    $('dryDischarge').classList.toggle('mode-hidden', tower);
+    $('evapDischarge').classList.toggle('mode-hidden', !tower);
+    $('result').className = 'result' + (warning ? ' warning' : tower ? ' tower' : '');
+    $('resultTitle').textContent = tower ? 'Evaporative cooling.' : warning ? 'Needs chiller.' : 'Dry cooling feasible.';
+    $('resultText').textContent = tower
+      ? 'About 1.6 L of water evaporated per kWh of heat rejected. Feasibility requires wet-bulb temperature.'
+      : warning
+        ? `The ${temperature(supply)} supply target is ${-margin} K below the ${temperature(minimum)} dry-cooling minimum.`
+        : `The ${temperature(supply)} supply target meets the ${temperature(minimum)} dry-cooling minimum (${margin} K margin).`;
+    $('diagramDesc').textContent = `${micro ? 'Microfluidic' : 'Cold plate'} chips receive coolant at ${supply} degrees Celsius and return it at ${returned} degrees. Outdoor air is ${ambient} degrees. ${$('resultTitle').textContent} ${$('resultText').textContent}`;
+  }
+  document.querySelectorAll('input[type="radio"]').forEach(input => input.addEventListener('change', update));
+  air.addEventListener('input', update);
+  // Respect the system's reduced-motion setting, including changes while open.
+  const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  function syncMotion() {
+    const svg = $('diagram');
+    if (motion.matches) { if (svg.pauseAnimations) svg.pauseAnimations(); }
+    else { if (svg.unpauseAnimations) svg.unpauseAnimations(); }
+  }
+  if (motion.addEventListener) motion.addEventListener('change', syncMotion);
+  else if (motion.addListener) motion.addListener(syncMotion);
+  update();
+  syncMotion();
+})();
+</script>
+</body>
+</html>
